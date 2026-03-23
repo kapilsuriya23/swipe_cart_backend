@@ -1,37 +1,39 @@
-const Wishlist = require('../models/Wishlist');
+const { WishlistItem, Product } = require('../models');
 
-const populatedWishlist = (userId) =>
-  Wishlist.findOne({ user: userId }).populate('products');
+const wishlistWithProducts = (userId) =>
+  WishlistItem.findAll({
+    where:   { userId },
+    include: [{ model: Product, as: 'product' }],
+  });
 
 // ── GET /api/wishlist ─────────────────────────────────────────────────────────
 
 const getWishlist = async (req, res, next) => {
   try {
-    const wishlist = await populatedWishlist(req.user._id);
-    res.json({ products: wishlist ? wishlist.products : [] });
+    const items = await wishlistWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
 };
 
-// ── POST /api/wishlist ────────────────────────────────────────────────────────
-// Body: { productId }
+// ── POST /api/wishlist — Body: { productId } ──────────────────────────────────
 
 const addToWishlist = async (req, res, next) => {
   try {
     const { productId } = req.body;
-    if (!productId) return res.status(400).json({ message: 'productId is required.' });
+    if (!productId)
+      return res.status(400).json({ message: 'productId is required.' });
 
-    let wishlist = await Wishlist.findOne({ user: req.user._id });
-    if (!wishlist) wishlist = new Wishlist({ user: req.user._id, products: [] });
-
-    if (!wishlist.products.map(String).includes(productId)) {
-      wishlist.products.push(productId);
-      await wishlist.save();
+    const exists = await WishlistItem.findOne({
+      where: { userId: req.user.id, productId },
+    });
+    if (!exists) {
+      await WishlistItem.create({ userId: req.user.id, productId });
     }
 
-    const populated = await populatedWishlist(req.user._id);
-    res.json({ products: populated.products });
+    const items = await wishlistWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
@@ -41,15 +43,11 @@ const addToWishlist = async (req, res, next) => {
 
 const removeFromWishlist = async (req, res, next) => {
   try {
-    const wishlist = await Wishlist.findOne({ user: req.user._id });
-    if (!wishlist) return res.status(404).json({ message: 'Wishlist not found.' });
-
-    wishlist.products = wishlist.products.filter(
-      (p) => p.toString() !== req.params.productId
-    );
-    await wishlist.save();
-    const populated = await populatedWishlist(req.user._id);
-    res.json({ products: populated.products });
+    await WishlistItem.destroy({
+      where: { userId: req.user.id, productId: req.params.productId },
+    });
+    const items = await wishlistWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
@@ -59,12 +57,8 @@ const removeFromWishlist = async (req, res, next) => {
 
 const clearWishlist = async (req, res, next) => {
   try {
-    await Wishlist.findOneAndUpdate(
-      { user: req.user._id },
-      { products: [] },
-      { upsert: true }
-    );
-    res.json({ products: [] });
+    await WishlistItem.destroy({ where: { userId: req.user.id } });
+    res.json({ items: [] });
   } catch (err) {
     next(err);
   }

@@ -1,13 +1,18 @@
-const Order   = require('../models/Order');
-const Cart    = require('../models/Cart');
-const Product = require('../models/Product');
+const { Order, OrderItem, CartItem, Product } = require('../models');
 
 // ── GET /api/orders ───────────────────────────────────────────────────────────
 
 const getOrders = async (req, res, next) => {
   try {
-    const orders = await Order.find({ user: req.user._id })
-      .sort({ createdAt: -1 });
+    const orders = await Order.findAll({
+      where:   { userId: req.user.id },
+      include: [{
+        model: OrderItem,
+        as:    'items',
+        include: [{ model: Product, as: 'product' }],
+      }],
+      order: [['created_at', 'DESC']],
+    });
     res.json({ orders });
   } catch (err) {
     next(err);
@@ -19,8 +24,12 @@ const getOrders = async (req, res, next) => {
 const getOrder = async (req, res, next) => {
   try {
     const order = await Order.findOne({
-      _id:  req.params.id,
-      user: req.user._id,
+      where:   { id: req.params.id, userId: req.user.id },
+      include: [{
+        model: OrderItem,
+        as:    'items',
+        include: [{ model: Product, as: 'product' }],
+      }],
     });
     if (!order) return res.status(404).json({ message: 'Order not found.' });
     res.json({ order });
@@ -30,51 +39,60 @@ const getOrder = async (req, res, next) => {
 };
 
 // ── POST /api/orders ──────────────────────────────────────────────────────────
-// Body: { addressId, paymentMethod }
-// Reads items directly from the user's cart in the DB.
+// Body: { address: { fullName, phone, line1, ... }, paymentMethod }
 
 const placeOrder = async (req, res, next) => {
   try {
     const { address, paymentMethod = 'COD' } = req.body;
-
-    if (!address) {
+    if (!address)
       return res.status(400).json({ message: 'Delivery address is required.' });
-    }
 
-    // Get cart
-    const cart = await Cart.findOne({ user: req.user._id }).populate('items.product');
-    if (!cart || cart.items.length === 0) {
+    // Get the user's cart with products
+    const cartItems = await CartItem.findAll({
+      where:   { userId: req.user.id },
+      include: [{ model: Product, as: 'product' }],
+    });
+
+    if (!cartItems.length)
       return res.status(400).json({ message: 'Cart is empty.' });
-    }
 
-    // Build order items with snapshot of product data
-    const items = cart.items.map((item) => ({
-      product:  item.product._id,
-      name:     item.product.name,
-      price:    item.product.price,
-      imageUrl: item.product.imageUrl,
-      quantity: item.quantity,
-    }));
-
-    // Calculate total (price × qty + shipping)
-    const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+    // Calculate total
+    const subtotal = cartItems.reduce(
+      (sum, item) => sum + item.product.price * item.quantity, 0
+    );
     const shipping = subtotal > 999 ? 0 : 99;
     const total    = subtotal + shipping;
 
+    // Create order with address snapshot
     const order = await Order.create({
-      user:          req.user._id,
-      items,
+      userId:          req.user.id,
       total,
-      address,
       paymentMethod,
-      status:        'Processing',
+      status:          'Processing',
+      addressSnapshot: address,
     });
 
-    // Clear cart after placing order
-    cart.items = [];
-    await cart.save();
+    // Create order items — snapshot product data so it never changes
+    const orderItems = cartItems.map((item) => ({
+      orderId:   order.id,
+      productId: item.product.id,
+      name:      item.product.name,
+      price:     item.product.price,
+      imageUrl:  item.product.imageUrl,
+      quantity:  item.quantity,
+    }));
+    await OrderItem.bulkCreate(orderItems);
 
-    res.status(201).json({ order });
+    // Clear cart
+    await CartItem.destroy({ where: { userId: req.user.id } });
+
+    // Return order with items
+    const fullOrder = await Order.findOne({
+      where:   { id: order.id },
+      include: [{ model: OrderItem, as: 'items' }],
+    });
+
+    res.status(201).json({ order: fullOrder });
   } catch (err) {
     next(err);
   }

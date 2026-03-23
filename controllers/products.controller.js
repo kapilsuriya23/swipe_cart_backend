@@ -1,18 +1,30 @@
-const Product = require('../models/Product');
+const { Product } = require('../models');
+const { Op }      = require('sequelize');
 
 // ── GET /api/products ─────────────────────────────────────────────────────────
-// Query params: ?section=mens  ?q=shirt  ?category=Hoodies
+// ?section=mens  ?q=hoodie  ?category=Hoodies
 
 const getProducts = async (req, res, next) => {
   try {
     const { section, q, category } = req.query;
-    const filter = {};
+    const where = {};
 
-    if (section && section !== 'all') filter.section = section;
-    if (category) filter.category = category;
-    if (q) filter.$text = { $search: q };
+    if (section && section !== 'all') where.section  = section;
+    if (category)                      where.category = category;
+    if (q) {
+      where[Op.or] = [
+        { name:     { [Op.iLike]: `%${q}%` } },
+        { brand:    { [Op.iLike]: `%${q}%` } },
+        { category: { [Op.iLike]: `%${q}%` } },
+        { section:  { [Op.iLike]: `%${q}%` } },
+      ];
+    }
 
-    const products = await Product.find(filter).sort({ createdAt: -1 });
+    const products = await Product.findAll({
+      where,
+      order: [['created_at', 'DESC']],
+    });
+
     res.json({ products });
   } catch (err) {
     next(err);
@@ -23,7 +35,7 @@ const getProducts = async (req, res, next) => {
 
 const getProduct = async (req, res, next) => {
   try {
-    const product = await Product.findById(req.params.id);
+    const product = await Product.findByPk(req.params.id);
     if (!product) return res.status(404).json({ message: 'Product not found.' });
     res.json({ product });
   } catch (err) {

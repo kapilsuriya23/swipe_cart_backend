@@ -1,71 +1,66 @@
-const Cart = require('../models/Cart');
+const { CartItem, Product } = require('../models');
 
-// Helper to populate cart items
-const populatedCart = (userId) =>
-  Cart.findOne({ user: userId }).populate('items.product');
+const cartWithProducts = (userId) =>
+  CartItem.findAll({
+    where:   { userId },
+    include: [{ model: Product, as: 'product' }],
+  });
 
 // ── GET /api/cart ─────────────────────────────────────────────────────────────
 
 const getCart = async (req, res, next) => {
   try {
-    const cart = await populatedCart(req.user._id);
-    res.json({ items: cart ? cart.items : [] });
+    const items = await cartWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
 };
 
-// ── POST /api/cart ────────────────────────────────────────────────────────────
-// Body: { productId, quantity }
+// ── POST /api/cart — Body: { productId, quantity } ────────────────────────────
 
 const addToCart = async (req, res, next) => {
   try {
     const { productId, quantity = 1 } = req.body;
-    if (!productId) return res.status(400).json({ message: 'productId is required.' });
+    if (!productId)
+      return res.status(400).json({ message: 'productId is required.' });
 
-    let cart = await Cart.findOne({ user: req.user._id });
-    if (!cart) cart = new Cart({ user: req.user._id, items: [] });
+    const existing = await CartItem.findOne({
+      where: { userId: req.user.id, productId },
+    });
 
-    const existingIdx = cart.items.findIndex(
-      (i) => i.product.toString() === productId
-    );
-
-    if (existingIdx !== -1) {
-      cart.items[existingIdx].quantity += quantity;
+    if (existing) {
+      existing.quantity += quantity;
+      await existing.save();
     } else {
-      cart.items.push({ product: productId, quantity });
+      await CartItem.create({ userId: req.user.id, productId, quantity });
     }
 
-    await cart.save();
-    const populated = await populatedCart(req.user._id);
-    res.json({ items: populated.items });
+    const items = await cartWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
 };
 
-// ── PUT /api/cart/:productId ──────────────────────────────────────────────────
-// Body: { quantity }
+// ── PUT /api/cart/:productId — Body: { quantity } ────────────────────────────
 
 const updateCartItem = async (req, res, next) => {
   try {
     const { quantity } = req.body;
-    if (!quantity || quantity < 1) {
+    if (!quantity || quantity < 1)
       return res.status(400).json({ message: 'Quantity must be at least 1.' });
-    }
 
-    const cart = await Cart.findOne({ user: req.user._id });
-    if (!cart) return res.status(404).json({ message: 'Cart not found.' });
-
-    const item = cart.items.find(
-      (i) => i.product.toString() === req.params.productId
-    );
+    const item = await CartItem.findOne({
+      where: { userId: req.user.id, productId: req.params.productId },
+    });
     if (!item) return res.status(404).json({ message: 'Item not in cart.' });
 
     item.quantity = quantity;
-    await cart.save();
-    const populated = await populatedCart(req.user._id);
-    res.json({ items: populated.items });
+    await item.save();
+
+    const items = await cartWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
@@ -75,15 +70,11 @@ const updateCartItem = async (req, res, next) => {
 
 const removeFromCart = async (req, res, next) => {
   try {
-    const cart = await Cart.findOne({ user: req.user._id });
-    if (!cart) return res.status(404).json({ message: 'Cart not found.' });
-
-    cart.items = cart.items.filter(
-      (i) => i.product.toString() !== req.params.productId
-    );
-    await cart.save();
-    const populated = await populatedCart(req.user._id);
-    res.json({ items: populated.items });
+    await CartItem.destroy({
+      where: { userId: req.user.id, productId: req.params.productId },
+    });
+    const items = await cartWithProducts(req.user.id);
+    res.json({ items });
   } catch (err) {
     next(err);
   }
@@ -93,11 +84,7 @@ const removeFromCart = async (req, res, next) => {
 
 const clearCart = async (req, res, next) => {
   try {
-    await Cart.findOneAndUpdate(
-      { user: req.user._id },
-      { items: [] },
-      { upsert: true }
-    );
+    await CartItem.destroy({ where: { userId: req.user.id } });
     res.json({ items: [] });
   } catch (err) {
     next(err);
