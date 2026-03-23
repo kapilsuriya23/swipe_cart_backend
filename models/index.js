@@ -43,41 +43,52 @@ const Address = sequelize.define('Address', {
 
 // ── CartItem ──────────────────────────────────────────────────────────────────
 const CartItem = sequelize.define('CartItem', {
-  id:       { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
-  quantity: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+  id:        { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  quantity:  { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+  userId:    { type: DataTypes.INTEGER, allowNull: false, field: 'user_id' },
+  productId: { type: DataTypes.INTEGER, allowNull: false, field: 'product_id' },
 }, { tableName: 'cart_items', timestamps: true, underscored: true });
 
 // ── WishlistItem ──────────────────────────────────────────────────────────────
 const WishlistItem = sequelize.define('WishlistItem', {
-  id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  id:        { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  userId:    { type: DataTypes.INTEGER, allowNull: false, field: 'user_id' },
+  productId: { type: DataTypes.INTEGER, allowNull: false, field: 'product_id' },
 }, { tableName: 'wishlist_items', timestamps: true, underscored: true });
 
 // ── Order ─────────────────────────────────────────────────────────────────────
 const Order = sequelize.define('Order', {
-  id:    { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
-  total: { type: DataTypes.FLOAT,   allowNull: false },
+  id:     { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  userId: { type: DataTypes.INTEGER, allowNull: false, field: 'user_id' },
+  total:  { type: DataTypes.FLOAT,   allowNull: false },
   status: {
-    type:         DataTypes.ENUM('Processing','Shipped','Delivered','Cancelled'),
+    type:         DataTypes.ENUM('Processing', 'Shipped', 'Delivered', 'Cancelled'),
     defaultValue: 'Processing',
   },
   paymentMethod: {
-    type:         DataTypes.ENUM('Card','UPI','COD'),
+    type:         DataTypes.ENUM('Card', 'UPI', 'COD'),
     defaultValue: 'COD',
     field:        'payment_method',
   },
-  addressSnapshot: { type: DataTypes.JSONB, field: 'address_snapshot' },
+  addressSnapshot: {
+    type:  DataTypes.JSONB,
+    field: 'address_snapshot',
+  },
 }, { tableName: 'orders', timestamps: true, underscored: true });
 
 // ── OrderItem ─────────────────────────────────────────────────────────────────
 const OrderItem = sequelize.define('OrderItem', {
-  id:       { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
-  name:     { type: DataTypes.STRING, allowNull: false },
-  price:    { type: DataTypes.FLOAT,  allowNull: false },
-  imageUrl: { type: DataTypes.STRING, field: 'image_url' },
-  quantity: { type: DataTypes.INTEGER, allowNull: false },
+  id:        { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  orderId:   { type: DataTypes.INTEGER, allowNull: false, field: 'order_id' },
+  productId: { type: DataTypes.INTEGER, allowNull: false, field: 'product_id' },
+  name:      { type: DataTypes.STRING,  allowNull: false },
+  price:     { type: DataTypes.FLOAT,   allowNull: false },
+  imageUrl:  { type: DataTypes.STRING,  allowNull: true, field: 'image_url' },
+  quantity:  { type: DataTypes.INTEGER, allowNull: false },
 }, { tableName: 'order_items', timestamps: false, underscored: true });
 
 // ── Associations ──────────────────────────────────────────────────────────────
+
 User.hasMany(Address,       { foreignKey: 'user_id', onDelete: 'CASCADE' });
 Address.belongsTo(User,     { foreignKey: 'user_id' });
 
@@ -86,10 +97,10 @@ CartItem.belongsTo(User,    { foreignKey: 'user_id' });
 Product.hasMany(CartItem,   { foreignKey: 'product_id', onDelete: 'CASCADE' });
 CartItem.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
 
-User.hasMany(WishlistItem,       { foreignKey: 'user_id', onDelete: 'CASCADE' });
-WishlistItem.belongsTo(User,     { foreignKey: 'user_id' });
-Product.hasMany(WishlistItem,    { foreignKey: 'product_id', onDelete: 'CASCADE' });
-WishlistItem.belongsTo(Product,  { foreignKey: 'product_id', as: 'product' });
+User.hasMany(WishlistItem,      { foreignKey: 'user_id', onDelete: 'CASCADE' });
+WishlistItem.belongsTo(User,    { foreignKey: 'user_id' });
+Product.hasMany(WishlistItem,   { foreignKey: 'product_id', onDelete: 'CASCADE' });
+WishlistItem.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
 
 User.hasMany(Order,          { foreignKey: 'user_id', onDelete: 'CASCADE' });
 Order.belongsTo(User,        { foreignKey: 'user_id' });

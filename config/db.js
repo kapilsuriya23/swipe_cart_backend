@@ -1,17 +1,12 @@
 const { Sequelize } = require('sequelize');
 require('dotenv').config();
 
-// Use DATABASE_URL if provided (production), else use individual vars (development)
 const sequelize = process.env.DATABASE_URL
   ? new Sequelize(process.env.DATABASE_URL, {
-      dialect:  'postgres',
-      protocol: 'postgres',
-      logging:  false,
+      dialect: 'postgres',
+      logging: false,
       dialectOptions: {
-        ssl: {
-          require:            true,
-          rejectUnauthorized: false,
-        },
+        ssl: { require: true, rejectUnauthorized: false },
       },
     })
   : new Sequelize(
@@ -31,9 +26,9 @@ const connectDB = async () => {
     await sequelize.authenticate();
     console.log('PostgreSQL connected');
 
-    // Sync all models — creates tables if they don't exist
-    // Use { alter: true } in dev to auto-update columns
-    await sequelize.sync({ alter: process.env.NODE_ENV === 'development' });
+    // force:true drops and recreates tables — use only on schema changes
+    // After tables are correct, change back to { alter: true }
+    await sequelize.sync({ alter: true });
     console.log('All tables synced');
   } catch (error) {
     console.error('PostgreSQL connection error:', error.message);
