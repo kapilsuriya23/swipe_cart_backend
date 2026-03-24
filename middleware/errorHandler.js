@@ -1,21 +1,33 @@
+const { UniqueConstraintError, ValidationError, DatabaseError } = require('sequelize');
+
 const errorHandler = (err, req, res, next) => {
-  console.error(err.stack);
+  // Always log the full error in development
+  console.error('\n=== ERROR ===');
+  console.error('Route:', req.method, req.path);
+  console.error('Message:', err.message);
+  if (err.stack) console.error('Stack:', err.stack);
+  console.error('=============\n');
 
-  const status = err.statusCode || 500;
-
-  // Mongoose duplicate key
-  if (err.code === 11000) {
-    const field = Object.keys(err.keyValue)[0];
+  // Sequelize unique constraint (e.g. duplicate email)
+  if (err instanceof UniqueConstraintError) {
+    const field = err.errors?.[0]?.path || 'field';
     return res.status(400).json({ message: `${field} already exists.` });
   }
 
-  // Mongoose validation error
-  if (err.name === 'ValidationError') {
-    const messages = Object.values(err.errors).map((e) => e.message);
+  // Sequelize validation error
+  if (err instanceof ValidationError) {
+    const messages = err.errors.map((e) => e.message);
     return res.status(400).json({ message: messages.join(', ') });
   }
 
-  res.status(status).json({
+  // Sequelize database error (constraint violations, missing columns etc)
+  if (err instanceof DatabaseError) {
+    return res.status(500).json({
+      message: 'Database error: ' + err.message,
+    });
+  }
+
+  res.status(err.statusCode || 500).json({
     message: err.message || 'Internal server error',
   });
 };

@@ -17,7 +17,7 @@ const sequelize = process.env.DATABASE_URL
         host:    process.env.DB_HOST || 'localhost',
         port:    process.env.DB_PORT || 5432,
         dialect: 'postgres',
-        logging: process.env.NODE_ENV === 'development' ? console.log : false,
+        logging: false,
       }
     );
 
@@ -25,9 +25,7 @@ const connectDB = async () => {
   try {
     await sequelize.authenticate();
     console.log('PostgreSQL connected');
-
-    // force:true drops and recreates tables — use only on schema changes
-    // After tables are correct, change back to { alter: true }
+    // alter:true updates columns without dropping data
     await sequelize.sync({ alter: true });
     console.log('All tables synced');
   } catch (error) {

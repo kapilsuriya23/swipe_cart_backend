@@ -6,11 +6,8 @@ const getOrders = async (req, res, next) => {
   try {
     const orders = await Order.findAll({
       where:   { userId: req.user.id },
-      include: [{
-        model:   OrderItem,
-        as:      'items',
-      }],
-      order: [['created_at', 'DESC']],
+      include: [{ model: OrderItem, as: 'items' }],
+      order:   [['created_at', 'DESC']],
     });
     res.json({ orders });
   } catch (err) {
@@ -34,34 +31,56 @@ const getOrder = async (req, res, next) => {
 };
 
 // ── POST /api/orders ──────────────────────────────────────────────────────────
+// Body: { address, paymentMethod, items: [{ productId, name, price, imageUrl, quantity }] }
+// Flutter passes cart items directly — no need to read from DB cart table
 
 const placeOrder = async (req, res, next) => {
   try {
-    const { address, paymentMethod = 'COD' } = req.body;
+    const { address, paymentMethod = 'COD', items: clientItems } = req.body;
 
     if (!address) {
       return res.status(400).json({ message: 'Delivery address is required.' });
     }
 
-    // Get cart items with product details
-    const cartItems = await CartItem.findAll({
-      where:   { userId: req.user.id },
-      include: [{ model: Product, as: 'product' }],
-    });
+    let orderItemsData = [];
 
-    if (!cartItems.length) {
-      return res.status(400).json({ message: 'Cart is empty.' });
+    // ── Strategy 1: Use items sent directly from Flutter ─────────────────
+    if (clientItems && Array.isArray(clientItems) && clientItems.length > 0) {
+      orderItemsData = clientItems.map((item) => ({
+        productId: parseInt(item.productId) || item.productId,
+        name:      item.name,
+        price:     parseFloat(item.price),
+        imageUrl:  item.imageUrl || '',
+        quantity:  parseInt(item.quantity) || 1,
+      }));
+    }
+    // ── Strategy 2: Fall back to DB cart ─────────────────────────────────
+    else {
+      const cartItems = await CartItem.findAll({
+        where:   { userId: req.user.id },
+        include: [{ model: Product, as: 'product' }],
+      });
+
+      if (!cartItems.length) {
+        return res.status(400).json({ message: 'Cart is empty.' });
+      }
+
+      orderItemsData = cartItems.map((item) => ({
+        productId: item.product.id,
+        name:      item.product.name,
+        price:     item.product.price,
+        imageUrl:  item.product.imageUrl || '',
+        quantity:  item.quantity,
+      }));
     }
 
-    // Validate all products loaded correctly
-    const invalidItem = cartItems.find((i) => !i.product);
-    if (invalidItem) {
-      return res.status(400).json({ message: 'Some cart items are invalid.' });
+    if (!orderItemsData.length) {
+      return res.status(400).json({ message: 'No items to order.' });
     }
 
     // Calculate total
-    const subtotal = cartItems.reduce(
-      (sum, item) => sum + item.product.price * item.quantity, 0
+    const subtotal = orderItemsData.reduce(
+      (sum, item) => sum + item.price * item.quantity, 0
     );
     const shipping = subtotal > 999 ? 0 : 99;
     const total    = parseFloat((subtotal + shipping).toFixed(2));
@@ -75,22 +94,19 @@ const placeOrder = async (req, res, next) => {
       addressSnapshot: address,
     });
 
-    // Create order items with explicit field mapping
-    const orderItemsData = cartItems.map((item) => ({
-      orderId:   order.id,
-      productId: item.product.id,
-      name:      item.product.name,
-      price:     item.product.price,
-      imageUrl:  item.product.imageUrl,   // Sequelize maps this to image_url column
-      quantity:  item.quantity,
+    // Create order items
+    const itemsWithOrderId = orderItemsData.map((item) => ({
+      ...item,
+      orderId: order.id,
     }));
+    await OrderItem.bulkCreate(itemsWithOrderId);
 
-    await OrderItem.bulkCreate(orderItemsData);
+    // Clear DB cart (best effort)
+    try {
+      await CartItem.destroy({ where: { userId: req.user.id } });
+    } catch (_) {}
 
-    // Clear the cart
-    await CartItem.destroy({ where: { userId: req.user.id } });
-
-    // Return the full order with items
+    // Return full order
     const fullOrder = await Order.findOne({
       where:   { id: order.id },
       include: [{ model: OrderItem, as: 'items' }],
@@ -98,7 +114,7 @@ const placeOrder = async (req, res, next) => {
 
     res.status(201).json({ order: fullOrder });
   } catch (err) {
-    console.error('Place order error:', err);
+    console.error('placeOrder error:', err);
     next(err);
   }
 };
